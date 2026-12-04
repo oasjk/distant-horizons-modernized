@@ -654,6 +654,10 @@ public class ChunkWrapper implements IChunkWrapper
 			#else
 			BlockState blockState = this.chunk.getBlockState(pos);
 			#endif
+			if (guess != null && guess.getWrappedMcObject() == blockState)
+			{
+				return guess;
+			}
 			return BlockStateWrapper.fromBlockState(blockState, this.wrappedLevel);
 		}
 			catch (Exception e)

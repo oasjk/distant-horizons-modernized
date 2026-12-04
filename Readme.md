@@ -1,117 +1,39 @@
-# <img src="https://gitlab.com/distant-horizons-team/distant-horizons-core/-/raw/main/_Misc%20Files/logo%20files/new/SVG/Distant-Horizons.svg" height="128px"> 
-_See farther without turning your game into a slide show._
+<p align="center">
+  <img src="dhlogo.png" alt="Distant Horizons modernized logo" width="128" />
+</p>
 
-<br>
+# Distant Horizons modernized (NeoForge 1.21.1)
 
-# What is Distant Horizons?
+> **Important Notice — Modified Derivative Fork:**
+> **Distant Horizons modernized** is a **modified fork** of [**Distant Horizons**](https://gitlab.com/distant-horizons-team/distant-horizons/) (original work Copyright © 2020–2026 James Seibel and Distant Horizons contributors, licensed under GNU LGPL v3.0).
+> It is an independent project and is **not** affiliated with or supported by the upstream Distant Horizons team. Please report bugs for this fork on the [GitHub Issue Tracker](https://github.com/oasjk/distant-horizons-modernized/issues), not to upstream Distant Horizons.
 
-Distant Horizons is a mod which implements a [Level of Detail](https://en.wikipedia.org/wiki/Level_of_detail_(computer_graphics)) system to Minecraft.\
-This allows for far greater render distances without harming performance by gradually lowering the quality of distant terrain.
+## Summary of Modifications from Upstream Distant Horizons
 
-Below is a video demonstrating the system:
+* **Target Focus:** Stripped to **Minecraft 1.21.1 (NeoForge)** only (removed Fabric, Forge 1.7/1.12/1.16+, other MC version configs, Forgix multi-loader packaging, and legacy CI/build scripts).
+* **Updater Removed:** Removed the upstream Modrinth/GitLab auto-updater, changelog fetcher, and update notification UI so this fork never downloads or prompts updates from upstream Distant Horizons releases.
+* **Memory (RAM) Optimizations:** Bounded and trimmed `PhantomArrayListPool` backing arrays, reduced directional adjacent `FullDataSourceV2` allocations from 4,096 column lists to 64, lazily allocated/rebuilt `FullDataPointIdMap` lookup hash maps (and eliminated duplicate-ID growth on merge), tightened `DelayedDataSourceSaveCache` flush intervals, released child buffers across out-of-bounds `LodQuadTree` subtrees, and bounded tint color caches.
+* **CPU & High-Speed Loading Optimizations:** Added per-pass caching and zero-allocation culling in `CloudRenderHandler`, version-gated 7-matrix copies in `DhApiRenderParam`, packed `GlGenericObjectVertexContainer` attributes into a single interleaved VBO with per-container VAO caching and uniform caching, reduced redundant `glPolygonMode` / shader `bind()` / GL4.3+ `vbo.bind()` calls, added per-connection SQLite `PreparedStatement` caching, and prioritized near 256-block rings first in `LodQuadTree` loading for fast travel (up to 100 blocks/s).
+* **Rebranding & Assets:** Renamed to **Distant Horizons modernized** and replaced upstream CC BY-SA 4.0 logos with `dhlogo.png` (plus a generated `button.png` options icon).
 
-<a href="https://youtu.be/SxQdbtjGEsc" target="_blank">![Distant Horizons - Alpha 2.0](https://i.ytimg.com/vi/SxQdbtjGEsc/hqdefault.jpg)</a>
+## License & Attribution
 
-## Translations
+* Licensed under the **GNU Lesser General Public License v3.0 (LGPL-3.0)** incorporating **GNU GPL v3.0** — see [LICENSE.LESSER.txt](LICENSE.LESSER.txt) and [LICENSE.txt](LICENSE.txt).
+* Full attribution, upstream credits, logo notice, and bundled third-party library licenses are documented in [NOTICE.md](NOTICE.md) and [LICENSE-LOGOS.txt](LICENSE-LOGOS.txt).
+* Repository: https://github.com/oasjk/distant-horizons-modernized
 
-[![Crowdin](https://badges.crowdin.net/distant-horizons/localized.svg)](https://crowdin.com/project/distant-horizons)\
-Crowdin Project: [Distant Horizons](https://crowdin.com/project/distant-horizons)\
-Guidelines: [translations.md](translations.md)
-<br>
-
-## Source Code Installation
+## Building from Source (Minecraft 1.21.1 NeoForge)
 
 ### Prerequisites
+* **JDK 25** (required by the Gradle daemon toolchain) and **JDK 21** (required to compile Minecraft `1.21.1`).
 
-* A Java Development Kit (JDK) for Java 25 (recommended) or newer. <br>
-  Visit https://www.oracle.com/java/technologies/downloads/ for installers.
-* Git or someway to clone git projects. <br> 
-  Visit https://git-scm.com/ for installers.
-* (Not required) Any Java IDE with plugins that support Manifold, for example IntelliJ IDEA.
-
-**If using IntelliJ:**
-1. Install the Manifold plugin
-   - https://plugins.jetbrains.com/plugin/10057-manifold-ij
-2. Open IDEA and import the build.gradle
-3. Refresh the Gradle project in IDEA if required
-
-<br>
-
-## Switching Versions
-
-To switch between different Minecraft versions, change `mcVer=1.?` in the `gradle.properties` file.
-
-If running in an IDE, to ensure the IDE noticed the version change, run any gradle command to refresh gradle.\
-In IntelliJ, you will also need to do a gradle sync if it didn't happen automatically.
-
-<br>
-
-## Compiling
-
-Prerequisites:
-- JDK 25 or newer
-
-From the command line:
-1. `git clone --recurse-submodules https://gitlab.com/distant-horizons-team/distant-horizons.git`
-2. `cd distant-horizons`
-3. `./gradlew assemble`
-5. The compiled jar file will be in the folder `\build\libs`
-
-From the File Explorer:
-1. Download and extract the project zip
-2. Download the core from https://gitlab.com/distant-horizons-team/distant-horizons-core and extract into a folder called `coreSubProjects`
-3. Open command prompt/terminal in the project folder
-4. Run the commands: `./gradlew assemble`
-6. The compiled jar file will be in the folder `\build\libs`
-
->Note: You can add the argument `-PmcVer=?` to tell gradle to build a selected MC version instead of having to modify the `gradle.properties` file.\
-> For example: `./gradlew assemble -PmcVer=1.18.2`
-
-<br>
-
-## Other commands
-
-Run the standalone jar: `./gradlew run` <br>
-Build the standalone jar: `./gradlew core:build` <br>
-Only build Fabric: `./gradlew fabric:assemble` or `./gradlew fabric:build` <br>
-Only build Forge: `./gradlew forge:assemble` or `./gradlew forge:build` <br>
-Run the Fabric client (for debugging): `./gradlew fabric:runClient` <br>
-Run the Forge client (for debugging): `./gradlew forge:runClient` <br>
-Delete all compiled code: `./gradlew clean` <br>
-Refresh local dependencies: `./gradlew --refresh-dependencies`
-
-To build all versions: `./buildAll`
-
-<br>
-
-## Open Source Libraries
-
-Forgix (To merge multiple mod versions into one jar) [_Formerly_ [_DHJarMerger_](https://github.com/Ran-helo/DHJarMerger)]\
-https://github.com/PacifistMC/Forgix
-
-LZ4 for Java (data compression)\
-https://github.com/lz4/lz4-java
-
-NightConfig for JSON & TOML (config handling)\
-https://github.com/TheElectronWill/night-config
-
-SVG Salamander for SVG support (not being used atm)\
-https://github.com/blackears/svgSalamander
-
-sqlite-jdbc\
-https://github.com/xerial/sqlite-jdbc
-
-
-## Acknowledgements
-
-Distant Horizons has been graciously provided an open source license for <a href="https://www.yourkit.com/java/profiler/">YourKit Java Profiler</a>.  
-
-> <img src="https://www.yourkit.com/images/yklogo.png">
->
-> YourKit supports open source projects with innovative and intelligent tools
-for monitoring and profiling Java and .NET applications.
-YourKit is the creator of <a href="https://www.yourkit.com/java/profiler/">YourKit Java Profiler</a>,
-<a href="https://www.yourkit.com/dotnet-profiler/">YourKit .NET Profiler</a>,
-and <a href="https://www.yourkit.com/youmonitor/">YourKit YouMonitor</a>.
-
-
+### Commands
+* Build the NeoForge mod JAR:
+  ```bash
+  ./gradlew :neoforge:assemble
+  ```
+  Output JAR (`DistantHorizonsModernized-neoforge-3.3.5-modernized-1.21.1.jar`) is written to `neoforge/build/libs/`.
+* Run core unit tests:
+  ```bash
+  ./gradlew :core:test
+  ```

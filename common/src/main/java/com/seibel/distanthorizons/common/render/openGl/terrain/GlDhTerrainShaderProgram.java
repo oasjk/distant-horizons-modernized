@@ -12,6 +12,7 @@ import com.seibel.distanthorizons.api.objects.math.DhApiVec3i;
 import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
 import com.seibel.distanthorizons.common.render.openGl.GlDhMetaRenderer;
 import com.seibel.distanthorizons.common.render.openGl.glObject.GLProxy;
+import com.seibel.distanthorizons.common.render.openGl.glObject.buffer.GLIndexBuffer;
 import com.seibel.distanthorizons.common.render.openGl.glObject.buffer.GLVertexBuffer;
 import com.seibel.distanthorizons.common.render.openGl.glObject.shader.GlShaderProgram;
 import com.seibel.distanthorizons.common.render.openGl.glObject.vertexAttribute.GlAbstractVertexAttribute;
@@ -36,6 +37,7 @@ import com.seibel.distanthorizons.core.wrapperInterfaces.modAccessor.IIrisAccess
 import com.seibel.distanthorizons.coreapi.DependencyInjection.ApiEventInjector;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL15;
 
 import static com.seibel.distanthorizons.lwjgl.LWJGLServiceProvider.LWJGL;
 
@@ -54,6 +56,7 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 	private static final IIrisAccessor IRIS_ACCESSOR = ModAccessorInjector.INSTANCE.get(IIrisAccessor.class);
 	
 	private static final DhVec3f MODEL_POS = new DhVec3f();
+	private static final DhVec3f TEMP_UNIFORM_MODEL_OFFSET = new DhVec3f();
 	/** single event object used to reduce GC pressure */
 	private static final DhApiBeforeBufferRenderEvent.EventParam BEFORE_BUFFER_RENDER_EVENT_PARAM = new DhApiBeforeBufferRenderEvent.EventParam();
 	
@@ -322,7 +325,13 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 	}
 	
 	@Override
-	public void setModelOffsetPos(DhApiVec3f modelOffsetPos) { this.setUniform(this.uModelOffset, new DhVec3f(modelOffsetPos)); }
+	public void setModelOffsetPos(DhApiVec3f modelOffsetPos)
+	{
+		TEMP_UNIFORM_MODEL_OFFSET.x = modelOffsetPos.x;
+		TEMP_UNIFORM_MODEL_OFFSET.y = modelOffsetPos.y;
+		TEMP_UNIFORM_MODEL_OFFSET.z = modelOffsetPos.z;
+		this.setUniform(this.uModelOffset, TEMP_UNIFORM_MODEL_OFFSET);
+	}
 	
 	@Override
 	public int getId() { return this.id; }
@@ -358,7 +367,7 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 		}
 		else
 		{
-			LWJGL.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL);
+			// GL_FILL is already set at frame start / wireframe exit; avoid redundant polygon-mode validation
 			GLMC.enableFaceCulling();
 		}
 		
@@ -398,90 +407,148 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 		}
 		
 		
-		if (bufferContainers != null)
+		if (bufferContainers != null && bufferContainers.size() > 0)
 		{
-			for (int lodIndex = 0; lodIndex < bufferContainers.size(); lodIndex++)
+			boolean hasBeforeBufferListeners = ApiEventInjector.INSTANCE.hasListeners(DhApiBeforeBufferRenderEvent.class);
+			IDhApiShaderProgram activeShader = GlDhMetaRenderer.INSTANCE.shaderProgramForThisFrame;
+			activeShader.bind();
+			boolean rebindShaderPerContainer = hasBeforeBufferListeners && (activeShader != this);
+			boolean postGl43Vao = (activeShader == this) && (this.getVao() instanceof GlVertexAttributePostGL43);
+			boolean vboBoundToArrayTarget = false;
+			
+			GLIndexBuffer boundIbo = null;
+			long boundIboReadStamp = 0L;
+			try
 			{
-				// the containers are sorted near to far, transparent LODs need to be drawn far to near
-				// so closer transparent LODs don't depth-cull the ones behind them
-				int containerIndex = opaquePass ? lodIndex : (bufferContainers.size() - 1 - lodIndex);
-				IDhApiTerrainBufferContainer apiBufferContainer = bufferContainers.get(containerIndex);
-				
-				// set uniforms and fire events
+				for (int lodIndex = 0; lodIndex < bufferContainers.size(); lodIndex++)
 				{
-					DhApiVec3i minCornerBlockPos = apiBufferContainer.getMinCornerBlockPos();
-					DhVec3d camPos = renderEventParam.exactCameraPosition;
-					MODEL_POS.set(
-						(float) (minCornerBlockPos.x - camPos.x),
-						(float) (minCornerBlockPos.y - camPos.y),
-						(float) (minCornerBlockPos.z - camPos.z));
-					BEFORE_BUFFER_RENDER_EVENT_PARAM.update(renderEventParam, MODEL_POS);
+					// the containers are sorted near to far, transparent LODs need to be drawn far to near
+					// so closer transparent LODs don't depth-cull the ones behind them
+					int containerIndex = opaquePass ? lodIndex : (bufferContainers.size() - 1 - lodIndex);
+					IDhApiTerrainBufferContainer apiBufferContainer = bufferContainers.get(containerIndex);
 					
-					GlDhMetaRenderer.INSTANCE.shaderProgramForThisFrame.bind();
-					GlDhMetaRenderer.INSTANCE.shaderProgramForThisFrame.setModelOffsetPos(MODEL_POS);
-					
-					ApiEventInjector.INSTANCE.fireAllEvents(DhApiBeforeBufferRenderEvent.class, BEFORE_BUFFER_RENDER_EVENT_PARAM);
-					BEFORE_BUFFER_RENDER_EVENT_PARAM.clearLevelReferences();
-				}
-				
-				IDhApiVertexBufferWrapper[] vertexBuffers;
-				if (!opaquePass)
-				{
-					vertexBuffers = apiBufferContainer.getVboTransparentWrappers();
-				}
-				else
-				{
-					vertexBuffers = (renderPass == EDhApiTerrainRenderPass.OPAQUE_WITHOUT_SSAO)
-						? apiBufferContainer.getVboWithoutSsaoWrappers() 
-						: apiBufferContainer.getVboOpaqueWrappers();
-				}
-				for (int vboIndex = 0; vboIndex < vertexBuffers.length; vboIndex++)
-				{
-					GLVertexBuffer vbo = (GLVertexBuffer) vertexBuffers[vboIndex];
-					if (vbo == null)
+					// set uniforms and fire events
 					{
-						continue;
+						DhApiVec3i minCornerBlockPos = apiBufferContainer.getMinCornerBlockPos();
+						DhVec3d camPos = renderEventParam.exactCameraPosition;
+						MODEL_POS.set(
+							(float) (minCornerBlockPos.x - camPos.x),
+							(float) (minCornerBlockPos.y - camPos.y),
+							(float) (minCornerBlockPos.z - camPos.z));
+						
+						if (hasBeforeBufferListeners)
+						{
+							BEFORE_BUFFER_RENDER_EVENT_PARAM.update(renderEventParam, MODEL_POS);
+							if (rebindShaderPerContainer)
+							{
+								activeShader.bind();
+							}
+							activeShader.setModelOffsetPos(MODEL_POS);
+							ApiEventInjector.INSTANCE.fireAllEvents(DhApiBeforeBufferRenderEvent.class, BEFORE_BUFFER_RENDER_EVENT_PARAM);
+							BEFORE_BUFFER_RENDER_EVENT_PARAM.clearLevelReferences();
+						}
+						else
+						{
+							activeShader.setModelOffsetPos(MODEL_POS);
+						}
 					}
 					
-					
-					// for lock information please view the lock's javadocs
-					long vboReadStamp = vbo.renderStampLock.readLock();
-					long iboReadStamp = vbo.getQuadIBO().renderStampLock.readLock();
-					try
+					IDhApiVertexBufferWrapper[] vertexBuffers;
+					if (!opaquePass)
 					{
+						vertexBuffers = apiBufferContainer.getVboTransparentWrappers();
+					}
+					else
+					{
+						vertexBuffers = (renderPass == EDhApiTerrainRenderPass.OPAQUE_WITHOUT_SSAO)
+							? apiBufferContainer.getVboWithoutSsaoWrappers() 
+							: apiBufferContainer.getVboOpaqueWrappers();
+					}
+					// If an API listener (e.g. Iris) ran before this container, it may have altered VAO/EBO state;
+					// ensure the current IBO is bound at least once for this container before drawing.
+					boolean needsIboRebindAfterEvent = hasBeforeBufferListeners;
+					for (int vboIndex = 0; vboIndex < vertexBuffers.length; vboIndex++)
+					{
+						GLVertexBuffer vbo = (GLVertexBuffer) vertexBuffers[vboIndex];
+						if (vbo == null)
+						{
+							continue;
+						}
+						
 						// don't render empty sections
 						if (vbo.getVertexCount() == 0)
 						{
 							continue;
 						}
 						
-						// don't render deleted VBOs (this will crash the driver/game)
-						if (vbo.getId() == 0
-							|| vbo.getQuadIBO().getId() == 0)
+						GLIndexBuffer quadIbo = vbo.getQuadIBO();
+						if (quadIbo != boundIbo)
 						{
-							continue;
+							if (boundIbo != null)
+							{
+								boundIbo.unbind();
+								boundIbo.renderStampLock.unlock(boundIboReadStamp);
+								boundIbo = null;
+							}
+							long iboStamp = quadIbo.renderStampLock.readLock();
+							if (quadIbo.getId() == 0)
+							{
+								quadIbo.renderStampLock.unlock(iboStamp);
+								continue;
+							}
+							boundIbo = quadIbo;
+							boundIboReadStamp = iboStamp;
+							boundIbo.bind();
+							needsIboRebindAfterEvent = false;
+						}
+						else if (needsIboRebindAfterEvent)
+						{
+							boundIbo.bind();
+							needsIboRebindAfterEvent = false;
 						}
 						
-						// 4 vertices per face, but 6 indices (IE 2 triangles) per face, aka need to multiply by 1.5
-						int indexCount = (int) (vbo.getVertexCount() * 1.5);
-						
-						vbo.bind();
-						vbo.getQuadIBO().bind();
-						
-						GlDhMetaRenderer.INSTANCE.shaderProgramForThisFrame.bindVertexBuffer(vbo.getId());
-						LWJGL.glDrawElements(
-							GL11.GL_TRIANGLES,
-							indexCount,
-							vbo.getQuadIBO().getGlType(), 0);
-						
-						vbo.unbind();
-						vbo.getQuadIBO().unbind();
+						// for lock information please view the lock's javadocs
+						long vboReadStamp = vbo.renderStampLock.readLock();
+						try
+						{
+							// don't render deleted VBOs (this will crash the driver/game)
+							if (vbo.getId() == 0)
+							{
+								continue;
+							}
+							
+							// 4 vertices per face, but 6 indices (IE 2 triangles) per face, aka need to multiply by 1.5
+							int indexCount = (int) (vbo.getVertexCount() * 1.5);
+							
+							if (!postGl43Vao)
+							{
+								// Pre-GL4.3 / custom override VAOs read GL_ARRAY_BUFFER during bindVertexBuffer
+								vbo.bind();
+								vboBoundToArrayTarget = true;
+							}
+							activeShader.bindVertexBuffer(vbo.getId());
+							LWJGL.glDrawElements(
+								GL11.GL_TRIANGLES,
+								indexCount,
+								boundIbo.getGlType(), 0);
+						}
+						finally
+						{
+							vbo.renderStampLock.unlock(vboReadStamp);
+						}
 					}
-					finally
-					{
-						vbo.renderStampLock.unlock(vboReadStamp);
-						vbo.getQuadIBO().renderStampLock.unlock(iboReadStamp);
-					}
+				}
+			}
+			finally
+			{
+				if (vboBoundToArrayTarget)
+				{
+					LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+				}
+				if (boundIbo != null)
+				{
+					boundIbo.unbind();
+					boundIbo.renderStampLock.unlock(boundIboReadStamp);
 				}
 			}
 		}

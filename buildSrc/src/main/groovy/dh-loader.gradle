@@ -168,7 +168,11 @@ if (isNotCommonProject) {
     }
 
     jar {
-        from "LICENSE.txt"
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        from rootProject.file("LICENSE.txt")
+        from rootProject.file("LICENSE.LESSER.txt")
+        from rootProject.file("LICENSE-LOGOS.txt")
+        from rootProject.file("NOTICE.md")
         manifest {
             attributes(
                 'Implementation-Title': rootProject.mod_name,
@@ -327,9 +331,22 @@ if (!isNotCommonProject) {
         }
     }
 
+    configurations {
+        lwjgl2GenClasspath {
+            canBeConsumed = false
+            canBeResolved = true
+            extendsFrom(lwjgl2CompileOnly)
+        }
+        lwjgl3GenClasspath {
+            canBeConsumed = false
+            canBeResolved = true
+            extendsFrom(lwjgl3CompileOnly)
+        }
+    }
+
     def generateAbstractionLayer = tasks.register("generateAbstractionLayer", GenerateLWJGLAbstraction.class) {
-        lwjgl2Classpath.from(configurations.named("lwjgl2CompileClasspath"))
-        lwjgl3Classpath.from(configurations.named("lwjgl3CompileClasspath"))
+        lwjgl2Classpath.from(configurations.named("lwjgl2GenClasspath"))
+        lwjgl3Classpath.from(configurations.named("lwjgl3GenClasspath"))
         outputDirectory.set(generatedSourcesDir)
     }
 
@@ -698,10 +715,6 @@ if (isNotCommonProject) {
     processResources {
         def resourceTargets = [
             "build_info.json",
-            "fabric.mod.json",
-            "mcmod.info",
-            "quilt.mod.json",
-            "META-INF/mods.toml",
             "META-INF/neoforge.mods.toml",
         ]
 
@@ -710,14 +723,6 @@ if (isNotCommonProject) {
         def compatible_forgemc_versions = "${rootProject.compatible_minecraft_versions}"
             .replaceAll('"', '') // remove quotes
             .replaceAll(', ', '],[') // replace ", " with "],["
-
-        // Quilt contributors
-        def quilt_contributors = []
-        def mod_author_list = rootProject.mod_authors.replaceAll("\"", "").replace("[", "").replace("]", "").split(",")
-        for (dev in mod_author_list) {
-            quilt_contributors.push("\"${dev.strip()}\": \"Developer\"")
-        }
-        quilt_contributors.reverse()
 
         try {
             if (rootProject.infoGitCommit == "null")
@@ -735,29 +740,24 @@ if (isNotCommonProject) {
             mod_name                     : rootProject.mod_readable_name,
             group                        : rootProject.maven_group,
             authors                      : rootProject.mod_authors,
+            credits                      : rootProject.mod_credits,
             description                  : rootProject.mod_description,
             homepage                     : rootProject.mod_homepage,
             source                       : rootProject.mod_source,
             issues                       : rootProject.mod_issues,
-            discord                      : rootProject.mod_discord,
             minecraft_version            : rootProject.minecraft_version,
             accessWidenerVersion         : rootProject.accessWidenerVersion,
             compatible_minecraft_versions: rootProject.compatible_minecraft_versions,
             compatible_forgemc_versions  : compatible_forgemc_versions,
             java_version                 : rootProject.java_version,
-            quilt_contributors           : "{" + quilt_contributors.join(", ") + "}",
 
             info_git_commit              : rootProject.infoGitCommit,
             info_git_branch              : rootProject.infoGitBranch,
             info_build_source            : rootProject.infoBuildSource,
-            
-            fabric_incompatibility_list  : rootProject.fabric_incompatibility_list,
-            fabric_recommend_list        : rootProject.fabric_recommend_list,
-            fabric_loader_version        : rootProject.fabric_loader_version,
-            
+
             neoforge_version_range       : rootProject.neoforge_version_range,
             neoforge_dependencies        : rootProject.neoforge_dependencies,
-            
+
             logo_path                    : "assets/distanthorizons/icon.png",
         ]
 

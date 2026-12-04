@@ -187,7 +187,7 @@ public class GlGenericObjectRenderer implements IDhApiGenericRenderer
 			}
 			else
 			{
-				LWJGL.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL);
+				// Default GL polygon mode is already GL_FILL; avoid redundant driver state validation every frame
 				GLMC.enableFaceCulling();
 			}
 			
@@ -203,10 +203,27 @@ public class GlGenericObjectRenderer implements IDhApiGenericRenderer
 			}
 			
 			shaderProgram.bind(renderEventParam);
-			shaderProgram.bindVertexBuffer(this.boxVertexBuffer.getId());
 			this.currentShaderProgram = shaderProgram;
 			
-			this.boxIndexBuffer.bind();
+			if (shaderProgram != this.instancedShaderProgram)
+			{
+				shaderProgram.bindVertexBuffer(this.boxVertexBuffer.getId());
+				this.boxIndexBuffer.bind();
+				
+				if (this.instancedRenderingAvailable)
+				{
+					LWJGL.glEnableVertexAttribArray(1);
+					this.vertexAttribDivisor(1, 1);
+					LWJGL.glEnableVertexAttribArray(2);
+					this.vertexAttribDivisor(2, 1);
+					LWJGL.glEnableVertexAttribArray(3);
+					this.vertexAttribDivisor(3, 1);
+					LWJGL.glEnableVertexAttribArray(4);
+					this.vertexAttribDivisor(4, 1);
+					LWJGL.glEnableVertexAttribArray(5);
+					this.vertexAttribDivisor(5, 1);
+				}
+			}
 		}
 	}
 	private void init()
@@ -301,17 +318,13 @@ public class GlGenericObjectRenderer implements IDhApiGenericRenderer
 		// render //
 		
 		profiler.popPush("rendering");
-		try (IProfilerWrapper.IProfileBlock namespace_profile = profiler.push(apiBoxGroup.getResourceLocationNamespace());
-			IProfilerWrapper.IProfileBlock location_profile = profiler.push(apiBoxGroup.getResourceLocationPath()))
+		if (this.instancedRenderingAvailable)
 		{
-			if (this.instancedRenderingAvailable)
-			{
-				this.renderBoxGroupInstanced(this.currentShaderProgram, renderEventParam, apiBoxGroup, renderEventParam.exactCameraPosition, profiler);
-			}
-			else
-			{
-				this.renderBoxGroupDirect(this.currentShaderProgram, renderEventParam, apiBoxGroup, renderEventParam.exactCameraPosition, profiler);
-			}
+			this.renderBoxGroupInstanced(this.currentShaderProgram, renderEventParam, apiBoxGroup, renderEventParam.exactCameraPosition, profiler);
+		}
+		else
+		{
+			this.renderBoxGroupDirect(this.currentShaderProgram, renderEventParam, apiBoxGroup, renderEventParam.exactCameraPosition, profiler);
 		}
 	}
 	
@@ -324,6 +337,15 @@ public class GlGenericObjectRenderer implements IDhApiGenericRenderer
 		profiler.popPush("cleanup");
 		
 		ApiEventInjector.INSTANCE.fireAllEvents(DhApiBeforeGenericRenderCleanupEvent.class, renderEventParam.apiCopy);
+		
+		if (this.instancedRenderingAvailable && this.currentShaderProgram != this.instancedShaderProgram)
+		{
+			LWJGL.glDisableVertexAttribArray(1);
+			LWJGL.glDisableVertexAttribArray(2);
+			LWJGL.glDisableVertexAttribArray(3);
+			LWJGL.glDisableVertexAttribArray(4);
+			LWJGL.glDisableVertexAttribArray(5);
+		}
 		
 		boolean renderWireframe = Config.Client.Advanced.Debugging.renderWireframe.get();
 		if (renderWireframe)
@@ -381,49 +403,27 @@ public class GlGenericObjectRenderer implements IDhApiGenericRenderer
 			profiler.popPush("binding");
 			
 			GlGenericObjectVertexContainer container = (GlGenericObjectVertexContainer) boxGroup.getRenderVertexBufferContainer();
+			if (container.uploadedBoxCount <= 0 || container.instanceVbo == 0)
+			{
+				return;
+			}
 			
-			LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, container.color);
-			LWJGL.glEnableVertexAttribArray(1);
-			LWJGL.glVertexAttribPointer(1, 4, GL11.GL_FLOAT, false, 4 * Float.BYTES, 0);
-			this.vertexAttribDivisor(1, 1);
-			
-			LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, container.scale);
-			LWJGL.glEnableVertexAttribArray(2);
-			this.vertexAttribDivisor(2, 1);
-			LWJGL.glVertexAttribPointer(2, 3, GL11.GL_FLOAT, false, 3 * Float.BYTES, 0);
-			
-			LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, container.chunkPos);
-			LWJGL.glEnableVertexAttribArray(3);
-			this.vertexAttribDivisor(3, 1);
-			LWJGL.glVertexAttribIPointer(3, 3, GL11.GL_INT, 3 * Integer.BYTES, 0);
-			
-			LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, container.subChunkPos);
-			LWJGL.glEnableVertexAttribArray(4);
-			this.vertexAttribDivisor(4, 1);
-			LWJGL.glVertexAttribPointer(4, 3, GL11.GL_FLOAT, false, 3 * Float.BYTES, 0);
-			
-			LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, container.material);
-			LWJGL.glEnableVertexAttribArray(5);
-			this.vertexAttribDivisor(5, 1);
-			LWJGL.glVertexAttribIPointer(5, 1, GL11.GL_BYTE, Byte.BYTES, 0);
+			if (shaderProgram == this.instancedShaderProgram)
+			{
+				container.bindOrCreateVao(
+					this.boxVertexBuffer.getId(), this.boxIndexBuffer.getId(),
+					this.vertexAttribDivisorSupported, this.instancedArraysSupported);
+			}
+			else
+			{
+				LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, container.instanceVbo);
+				GlGenericObjectVertexContainer.bindInterleavedAttributes();
+			}
 			
 			
 			// Draw instanced
 			profiler.popPush("render");
-			if (container.uploadedBoxCount > 0)
-			{
-				LWJGL.glDrawElementsInstanced(GL11.GL_TRIANGLES, BOX_INDICES.length, GL11.GL_UNSIGNED_INT, 0, container.uploadedBoxCount);
-			}
-			
-			
-			// Clean up
-			profiler.popPush("cleanup");
-			
-			LWJGL.glDisableVertexAttribArray(1);
-			LWJGL.glDisableVertexAttribArray(2);
-			LWJGL.glDisableVertexAttribArray(3);
-			LWJGL.glDisableVertexAttribArray(4);
-			LWJGL.glDisableVertexAttribArray(5);
+			LWJGL.glDrawElementsInstanced(GL11.GL_TRIANGLES, BOX_INDICES.length, GL11.GL_UNSIGNED_INT, 0, container.uploadedBoxCount);
 		}
 	}
 	/** 

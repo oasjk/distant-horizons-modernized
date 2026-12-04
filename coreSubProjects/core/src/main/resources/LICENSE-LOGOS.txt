@@ -1,0 +1,1 @@
+The upstream Distant Horizons logos (© 2024 by Pankakes, CC BY-SA 4.0) were removed and replaced with the custom `dhlogo.png` artwork provided for Distant Horizons modernized (`assets/distanthorizons/logo.png`, `assets/distanthorizons/icon.png`, and `assets/distanthorizons/textures/gui/button.png`).

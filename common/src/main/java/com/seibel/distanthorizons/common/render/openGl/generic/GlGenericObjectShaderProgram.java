@@ -11,6 +11,7 @@ import com.seibel.distanthorizons.common.render.openGl.glObject.shader.GlShaderP
 import com.seibel.distanthorizons.common.render.openGl.glObject.vertexAttribute.GlAbstractVertexAttribute;
 import com.seibel.distanthorizons.common.render.openGl.glObject.vertexAttribute.GlVertexPointer;
 import com.seibel.distanthorizons.common.wrappers.misc.LightMapWrapper;
+import com.seibel.distanthorizons.core.render.renderer.RenderableBoxGroup;
 import com.seibel.distanthorizons.core.util.LodUtil;
 import com.seibel.distanthorizons.core.util.math.DhMat4f;
 import com.seibel.distanthorizons.core.util.math.DhVec3f;
@@ -45,6 +46,25 @@ public class GlGenericObjectShaderProgram extends GlShaderProgram implements IDh
 	private final int westShadingUniform;
 	private final int topShadingUniform;
 	private final int bottomShadingUniform;
+	
+	// Reusable temporaries and per-pass uniform caching (render thread only)
+	private final DhMat4f tempProjectionMvmMatrix = new DhMat4f();
+	private final DhApiVec3d tempOriginPos = new DhApiVec3d();
+	private final DhApiVec3i tempOffsetChunkPos = new DhApiVec3i();
+	private final DhVec3f tempOffsetSubChunkPos = new DhVec3f();
+	private final DhApiVec3i tempCameraChunkPos = new DhApiVec3i();
+	private final DhVec3f tempCameraSubChunkPos = new DhVec3f();
+	private boolean frameUniformsUploaded = false;
+	private boolean groupUniformCacheValid = false;
+	private int lastOffsetChunkX;
+	private int lastOffsetChunkY;
+	private int lastOffsetChunkZ;
+	private float lastOffsetSubChunkX;
+	private float lastOffsetSubChunkY;
+	private float lastOffsetSubChunkZ;
+	private int lastSkyLight = Integer.MIN_VALUE;
+	private int lastBlockLight = Integer.MIN_VALUE;
+	private DhApiRenderableBoxGroupShading lastShading = null;
 	
 	
 	
@@ -98,10 +118,20 @@ public class GlGenericObjectShaderProgram extends GlShaderProgram implements IDh
 	{
 		super.bind();
 		this.va.bind();
+		this.frameUniformsUploaded = false;
+		this.groupUniformCacheValid = false;
+		this.lastSkyLight = Integer.MIN_VALUE;
+		this.lastBlockLight = Integer.MIN_VALUE;
+		this.lastShading = null;
 	}
 	@Override
 	public void unbind()
 	{
+		this.frameUniformsUploaded = false;
+		this.groupUniformCacheValid = false;
+		this.lastSkyLight = Integer.MIN_VALUE;
+		this.lastBlockLight = Integer.MIN_VALUE;
+		this.lastShading = null;
 		super.unbind();
 		this.va.unbind();
 	}
@@ -123,55 +153,96 @@ public class GlGenericObjectShaderProgram extends GlShaderProgram implements IDh
 			DhApiVec3d camPos
 		)
 	{
-		DhMat4f projectionMvmMatrix = new DhMat4f(renderParameters.dhProjectionMatrix);
-		projectionMvmMatrix.multiply(renderParameters.dhModelViewMatrix);
+		if (!this.frameUniformsUploaded)
+		{
+			this.frameUniformsUploaded = true;
+			
+			this.tempProjectionMvmMatrix.set(renderParameters.dhProjectionMatrix);
+			this.tempProjectionMvmMatrix.multiply(renderParameters.dhModelViewMatrix);
+			this.setUniform(this.instancedShaderProjectionModelViewMatrixUniform, this.tempProjectionMvmMatrix);
+			
+			this.tempCameraChunkPos.x = LodUtil.getChunkPosFromDouble(camPos.x);
+			this.tempCameraChunkPos.y = LodUtil.getChunkPosFromDouble(camPos.y);
+			this.tempCameraChunkPos.z = LodUtil.getChunkPosFromDouble(camPos.z);
+			this.setUniform(this.instancedShaderCameraChunkPosUniform, this.tempCameraChunkPos);
+			
+			this.tempCameraSubChunkPos.x = LodUtil.getSubChunkPosFromDouble(camPos.x);
+			this.tempCameraSubChunkPos.y = LodUtil.getSubChunkPosFromDouble(camPos.y);
+			this.tempCameraSubChunkPos.z = LodUtil.getSubChunkPosFromDouble(camPos.z);
+			this.setUniform(this.instancedShaderCameraSubChunkPosUniform, this.tempCameraSubChunkPos);
+			
+			this.setUniform(this.lightMapUniform, LightMapWrapper.GL_DH_BOUND_INDEX);
+		}
 		
-		super.bind();
+		final DhApiVec3d origin;
+		if (boxGroup instanceof RenderableBoxGroup)
+		{
+			((RenderableBoxGroup) boxGroup).copyOriginBlockPos(this.tempOriginPos);
+			origin = this.tempOriginPos;
+		}
+		else
+		{
+			origin = boxGroup.getOriginBlockPos();
+		}
 		
+		int offsetChunkX = LodUtil.getChunkPosFromDouble(origin.x);
+		int offsetChunkY = LodUtil.getChunkPosFromDouble(origin.y);
+		int offsetChunkZ = LodUtil.getChunkPosFromDouble(origin.z);
+		if (!this.groupUniformCacheValid
+			|| offsetChunkX != this.lastOffsetChunkX
+			|| offsetChunkY != this.lastOffsetChunkY
+			|| offsetChunkZ != this.lastOffsetChunkZ)
+		{
+			this.lastOffsetChunkX = offsetChunkX;
+			this.lastOffsetChunkY = offsetChunkY;
+			this.lastOffsetChunkZ = offsetChunkZ;
+			this.tempOffsetChunkPos.x = offsetChunkX;
+			this.tempOffsetChunkPos.y = offsetChunkY;
+			this.tempOffsetChunkPos.z = offsetChunkZ;
+			this.setUniform(this.instancedShaderOffsetChunkUniform, this.tempOffsetChunkPos);
+		}
 		
+		float offsetSubChunkX = LodUtil.getSubChunkPosFromDouble(origin.x);
+		float offsetSubChunkY = LodUtil.getSubChunkPosFromDouble(origin.y);
+		float offsetSubChunkZ = LodUtil.getSubChunkPosFromDouble(origin.z);
+		if (!this.groupUniformCacheValid
+			|| offsetSubChunkX != this.lastOffsetSubChunkX
+			|| offsetSubChunkY != this.lastOffsetSubChunkY
+			|| offsetSubChunkZ != this.lastOffsetSubChunkZ)
+		{
+			this.lastOffsetSubChunkX = offsetSubChunkX;
+			this.lastOffsetSubChunkY = offsetSubChunkY;
+			this.lastOffsetSubChunkZ = offsetSubChunkZ;
+			this.tempOffsetSubChunkPos.x = offsetSubChunkX;
+			this.tempOffsetSubChunkPos.y = offsetSubChunkY;
+			this.tempOffsetSubChunkPos.z = offsetSubChunkZ;
+			this.setUniform(this.instancedShaderOffsetSubChunkUniform, this.tempOffsetSubChunkPos);
+		}
+		this.groupUniformCacheValid = true;
 		
+		int skyLight = boxGroup.getSkyLight();
+		if (skyLight != this.lastSkyLight)
+		{
+			this.lastSkyLight = skyLight;
+			this.setUniform(this.skyLightUniform, skyLight);
+		}
+		int blockLight = boxGroup.getBlockLight();
+		if (blockLight != this.lastBlockLight)
+		{
+			this.lastBlockLight = blockLight;
+			this.setUniform(this.blockLightUniform, blockLight);
+		}
 		
-		this.setUniform(this.instancedShaderOffsetChunkUniform,
-				new DhApiVec3i(
-						LodUtil.getChunkPosFromDouble(boxGroup.getOriginBlockPos().x),
-						LodUtil.getChunkPosFromDouble(boxGroup.getOriginBlockPos().y),
-						LodUtil.getChunkPosFromDouble(boxGroup.getOriginBlockPos().z)
-				));
-		this.setUniform(this.instancedShaderOffsetSubChunkUniform,
-				new DhVec3f(
-						LodUtil.getSubChunkPosFromDouble(boxGroup.getOriginBlockPos().x),
-						LodUtil.getSubChunkPosFromDouble(boxGroup.getOriginBlockPos().y),
-						LodUtil.getSubChunkPosFromDouble(boxGroup.getOriginBlockPos().z)
-				));
-		
-		this.setUniform(this.instancedShaderCameraChunkPosUniform,
-				new DhApiVec3i(
-						LodUtil.getChunkPosFromDouble(camPos.x),
-						LodUtil.getChunkPosFromDouble(camPos.y),
-						LodUtil.getChunkPosFromDouble(camPos.z)
-				));
-		this.setUniform(this.instancedShaderCameraSubChunkPosUniform,
-				new DhVec3f(
-						LodUtil.getSubChunkPosFromDouble(camPos.x),
-						LodUtil.getSubChunkPosFromDouble(camPos.y),
-						LodUtil.getSubChunkPosFromDouble(camPos.z)
-				));
-		
-		this.setUniform(this.instancedShaderProjectionModelViewMatrixUniform, projectionMvmMatrix);
-		
-		this.setUniform(this.lightMapUniform, LightMapWrapper.GL_DH_BOUND_INDEX);
-		this.setUniform(this.skyLightUniform, boxGroup.getSkyLight());
-		this.setUniform(this.blockLightUniform, boxGroup.getBlockLight());
-		
-		
-		this.setUniform(this.northShadingUniform, shading.north);
-		this.setUniform(this.southShadingUniform, shading.south);
-		this.setUniform(this.eastShadingUniform, shading.east);
-		this.setUniform(this.westShadingUniform, shading.west);
-		this.setUniform(this.topShadingUniform, shading.top);
-		this.setUniform(this.bottomShadingUniform, shading.bottom);
-		
-		
+		if (this.lastShading != shading)
+		{
+			this.lastShading = shading;
+			this.setUniform(this.northShadingUniform, shading.north);
+			this.setUniform(this.southShadingUniform, shading.south);
+			this.setUniform(this.eastShadingUniform, shading.east);
+			this.setUniform(this.westShadingUniform, shading.west);
+			this.setUniform(this.topShadingUniform, shading.top);
+			this.setUniform(this.bottomShadingUniform, shading.bottom);
+		}
 	}
 	
 	

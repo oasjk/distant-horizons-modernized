@@ -24,6 +24,9 @@ import com.seibel.distanthorizons.api.interfaces.block.IDhApiBlockStateWrapper;
 import com.seibel.distanthorizons.api.interfaces.override.worldGenerator.IDhApiWorldGenerator;
 import com.seibel.distanthorizons.api.interfaces.world.IDhApiLevelWrapper;
 import com.seibel.distanthorizons.api.interfaces.factories.IDhApiWrapperFactory;
+#if MC_VER > MC_1_12_2
+import com.seibel.distanthorizons.common.wrappers.block.AbstractDhTintGetter;
+#endif
 import com.seibel.distanthorizons.common.wrappers.block.BiomeWrapper;
 import com.seibel.distanthorizons.common.wrappers.block.BlockStateWrapper;
 import com.seibel.distanthorizons.common.wrappers.chunk.ChunkWrapper;
@@ -172,7 +175,13 @@ public class WrapperFactory implements IWrapperFactory
 	@Override
 	public void resetCachedIgnoredBlocksSets() { BlockStateWrapper.clearCachedIgnoreBlocks(); }
 	@Override 
-	public void clearBiomeWrapperCache() { BiomeWrapper.clearCache(); }
+	public void clearBiomeWrapperCache()
+	{
+		BiomeWrapper.clearCache();
+		#if MC_VER > MC_1_12_2
+		AbstractDhTintGetter.clear();
+		#endif
+	}
 	
 	/**
 	 * Note: when this is updated for different MC versions, make sure you also update the documentation in

@@ -218,7 +218,14 @@ public class GLBuffer implements AutoCloseable
 			this.size = 0;
 			
 			//LOGGER.info("async destroy [" + idToDelete + "].");
-			RenderThreadTaskHandler.INSTANCE.queueRunningOnRenderThread("GLBuffer destroyAsync", () -> { destroyBufferIdNow(idToDelete, "destroyAsync"); });
+			if (RenderThreadTaskHandler.INSTANCE.isOnRenderThread())
+			{
+				destroyBufferIdNow(idToDelete, "destroySync");
+			}
+			else
+			{
+				RenderThreadTaskHandler.INSTANCE.queuePriorityDeleteOnRenderThread("GLBuffer destroyAsync", () -> { destroyBufferIdNow(idToDelete, "destroyAsync"); });
+			}
 		}
 		finally
 		{
@@ -331,9 +338,9 @@ public class GLBuffer implements AutoCloseable
 		}
 		finally
 		{
-			LWJGL.glBindVertexArray(GL30.glIsVertexArray(vao) ? vao : 0);
-			LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, GL15.glIsBuffer(vbo) ? vbo : 0);
-			LWJGL.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, GL15.glIsBuffer(ebo) ? ebo: 0);
+			LWJGL.glBindVertexArray(vao > 0 && GL30.glIsVertexArray(vao) ? vao : 0);
+			LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo > 0 && GL15.glIsBuffer(vbo) ? vbo : 0);
+			LWJGL.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ebo > 0 && GL15.glIsBuffer(ebo) ? ebo : 0);
 		}
 	}
 	/** Requires the buffer to be bound */
@@ -342,8 +349,13 @@ public class GLBuffer implements AutoCloseable
 		LodUtil.assertTrue(this.bufferStorage, "Buffer is not bufferStorage but its trying to use bufferStorage upload method!");
 		
 		int bbSize = bb.limit() - bb.position();
-		this.destroyOldAndCreate(true);
-		this.bind();
+		// Immutable buffer storage can only be allocated once per GL buffer name;
+		// only recreate if this buffer already had storage allocated (size != 0) or has ID 0.
+		if (this.id == 0 || this.size != 0)
+		{
+			this.destroyOldAndCreate(true);
+			this.bind();
+		}
 		LWJGL.glBufferStorage(this.getBufferBindingTarget(), bb, 0);
 		this.size = bbSize;
 	}
@@ -443,7 +455,6 @@ public class GLBuffer implements AutoCloseable
 		if (uploadMethod.useBufferStorage != this.bufferStorage)
 		{
 			// recreate if the buffer storage type changed
-			this.bind();
 			this.destroyOldAndCreate(uploadMethod.useBufferStorage);
 			this.bind();
 		}

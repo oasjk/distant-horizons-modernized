@@ -7,6 +7,8 @@ import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
 import com.seibel.distanthorizons.core.render.renderer.RenderableBoxGroup;
 import com.seibel.distanthorizons.core.util.LodUtil;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiGenericObjectVertexBufferContainer;
+import org.lwjgl.opengl.ARBInstancedArrays;
+import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 
 import static com.seibel.distanthorizons.lwjgl.LWJGLServiceProvider.LWJGL;
@@ -15,7 +17,9 @@ import java.awt.*;
 import java.util.List;
 
 /**
- * For use by {@link RenderableBoxGroup} 
+ * For use by {@link RenderableBoxGroup}.
+ * Packs all per-instance attributes into a single interleaved GPU buffer to
+ * minimize GL bind/pointer calls and Java heap retention.
  * 
  * @see RenderableBoxGroup
  */
@@ -25,19 +29,26 @@ public class GlGenericObjectVertexContainer implements IDhApiGenericObjectVertex
 	
 	private static final MinecraftGLWrapper GLMC = MinecraftGLWrapper.INSTANCE;
 	
+	// Interleaved layout (14 x 4-byte ints = 56 bytes per box instance):
+	// [0..3]   vec4  color        (float RGBA)
+	// [4..6]   vec3  scale        (float XYZ)
+	// [7..9]   ivec3 chunkPos     (int   XYZ)
+	// [10..12] vec3  subChunkPos  (float XYZ)
+	// [13]     int   material     (int)
+	public static final int INTS_PER_INSTANCE = 14;
+	public static final int STRIDE_BYTES = INTS_PER_INSTANCE * Integer.BYTES;
+	public static final long COLOR_OFFSET = 0L;
+	public static final long SCALE_OFFSET = 4L * Float.BYTES;
+	public static final long CHUNK_POS_OFFSET = 7L * Float.BYTES;
+	public static final long SUB_CHUNK_POS_OFFSET = 10L * Float.BYTES;
+	public static final long MATERIAL_OFFSET = 13L * Float.BYTES;
 	
 	
-	public int chunkPos = 0;
-	public int subChunkPos = 0;
-	public int scale = 0;
-	public int color = 0;
-	public int material = 0;
 	
-	public int[] chunkPosData = new int[0];
-	public float[] subChunkPosData = new float[0];
-	public float[] scalingData = new float[0];
-	public float[] colorData = new float[0];
-	public int[] materialData = new int[0];
+	public int instanceVbo = 0;
+	public int vaoId = 0;
+	
+	public int[] packedInstanceData = null;
 	
 	public int uploadedBoxCount = 0;
 	
@@ -57,90 +68,111 @@ public class GlGenericObjectVertexContainer implements IDhApiGenericObjectVertex
 	public void updateCpuSideVertexData(List<DhApiRenderableBox> uploadBoxList)
 	{
 		int boxCount = uploadBoxList.size();
+		this.uploadedBoxCount = boxCount;
 		
-		
-		// recreate the data arrays if their size is different
-		if (this.uploadedBoxCount != boxCount)
+		int requiredInts = boxCount * INTS_PER_INSTANCE;
+		int[] packed = this.packedInstanceData;
+		if (packed == null || packed.length != requiredInts)
 		{
-			this.uploadedBoxCount = boxCount;
-			
-			this.chunkPosData = new int[boxCount * 3]; // 3 elements XYZ
-			this.subChunkPosData = new float[boxCount * 3]; // 3 elements XYZ
-			this.scalingData = new float[boxCount * 3]; // 3 elements XYZ
-			
-			this.colorData = new float[boxCount * 4]; // 4 elements, RGBA
-			this.materialData = new int[boxCount];
+			packed = new int[requiredInts];
+			this.packedInstanceData = packed;
 		}
 		
-		
-		// transformation / scaling //
 		for (int i = 0; i < boxCount; i++)
 		{
 			DhApiRenderableBox box = uploadBoxList.get(i);
+			int base = i * INTS_PER_INSTANCE;
 			
-			int dataIndex = i * 3;
-			
-			this.chunkPosData[dataIndex] = LodUtil.getChunkPosFromDouble(box.minPos.x);
-			this.chunkPosData[dataIndex + 1] = LodUtil.getChunkPosFromDouble(box.minPos.y);
-			this.chunkPosData[dataIndex + 2] = LodUtil.getChunkPosFromDouble(box.minPos.z);
-			
-			this.subChunkPosData[dataIndex] = LodUtil.getSubChunkPosFromDouble(box.minPos.x);
-			this.subChunkPosData[dataIndex + 1] = LodUtil.getSubChunkPosFromDouble(box.minPos.y);
-			this.subChunkPosData[dataIndex + 2] = LodUtil.getSubChunkPosFromDouble(box.minPos.z);
-			
-			this.scalingData[dataIndex] = (float) (box.maxPos.x - box.minPos.x);
-			this.scalingData[dataIndex + 1] = (float) (box.maxPos.y - box.minPos.y);
-			this.scalingData[dataIndex + 2] = (float) (box.maxPos.z - box.minPos.z);
-		}
-		
-		
-		// colors/materials //
-		for (int i = 0; i < boxCount; i++)
-		{
-			DhApiRenderableBox box = uploadBoxList.get(i);
 			Color color = box.color;
-			int colorIndex = i * 4;
-			this.colorData[colorIndex] = color.getRed() / 255.0f;
-			this.colorData[colorIndex + 1] = color.getGreen() / 255.0f;
-			this.colorData[colorIndex + 2] = color.getBlue() / 255.0f;
-			this.colorData[colorIndex + 3] = color.getAlpha() / 255.0f;
+			packed[base]     = Float.floatToRawIntBits(color.getRed() / 255.0f);
+			packed[base + 1] = Float.floatToRawIntBits(color.getGreen() / 255.0f);
+			packed[base + 2] = Float.floatToRawIntBits(color.getBlue() / 255.0f);
+			packed[base + 3] = Float.floatToRawIntBits(color.getAlpha() / 255.0f);
 			
-			this.materialData[i] = box.material;
+			packed[base + 4] = Float.floatToRawIntBits((float) (box.maxPos.x - box.minPos.x));
+			packed[base + 5] = Float.floatToRawIntBits((float) (box.maxPos.y - box.minPos.y));
+			packed[base + 6] = Float.floatToRawIntBits((float) (box.maxPos.z - box.minPos.z));
+			
+			packed[base + 7] = LodUtil.getChunkPosFromDouble(box.minPos.x);
+			packed[base + 8] = LodUtil.getChunkPosFromDouble(box.minPos.y);
+			packed[base + 9] = LodUtil.getChunkPosFromDouble(box.minPos.z);
+			
+			packed[base + 10] = Float.floatToRawIntBits(LodUtil.getSubChunkPosFromDouble(box.minPos.x));
+			packed[base + 11] = Float.floatToRawIntBits(LodUtil.getSubChunkPosFromDouble(box.minPos.y));
+			packed[base + 12] = Float.floatToRawIntBits(LodUtil.getSubChunkPosFromDouble(box.minPos.z));
+			
+			packed[base + 13] = box.material;
 		}
 	}
 	
 	@Override
 	public void uploadDataToGpu()
 	{
-		this.tryCreateBuffers();
-		
-		// Upload transformation matrices
-		LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.chunkPos);
-		LWJGL.glBufferData(GL15.GL_ARRAY_BUFFER, this.chunkPosData, GL15.GL_DYNAMIC_DRAW);
-		LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.subChunkPos);
-		LWJGL.glBufferData(GL15.GL_ARRAY_BUFFER, this.subChunkPosData, GL15.GL_DYNAMIC_DRAW);
-		LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.scale);
-		LWJGL.glBufferData(GL15.GL_ARRAY_BUFFER, this.scalingData, GL15.GL_DYNAMIC_DRAW);
-		
-		// Upload colors
-		LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.color);
-		LWJGL.glBufferData(GL15.GL_ARRAY_BUFFER, this.colorData, GL15.GL_DYNAMIC_DRAW);
-		
-		// Upload materials
-		LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.material);
-		LWJGL.glBufferData(GL15.GL_ARRAY_BUFFER, this.materialData, GL15.GL_DYNAMIC_DRAW);
-	}
-	/** needs to be done on the render thread */
-	private void tryCreateBuffers()
-	{
-		if (this.chunkPos == 0)
+		if (this.instanceVbo == 0)
 		{
-			this.chunkPos = GLMC.glGenBuffers();
-			this.subChunkPos = GLMC.glGenBuffers();
-			this.scale = GLMC.glGenBuffers();
-			this.color = GLMC.glGenBuffers();
-			this.material = GLMC.glGenBuffers();
+			this.instanceVbo = GLMC.glGenBuffers();
 		}
+		
+		int[] packed = this.packedInstanceData;
+		if (packed == null)
+		{
+			return;
+		}
+		
+		LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.instanceVbo);
+		LWJGL.glBufferData(GL15.GL_ARRAY_BUFFER, packed, GL15.GL_STATIC_DRAW);
+		// Release CPU staging array once uploaded to GPU to keep heap low
+		this.packedInstanceData = null;
+	}
+	
+	/**
+	 * Binds this container's preconfigured VAO for DH's instanced generic shader,
+	 * creating it once with all vertex/index/instance attribute bindings captured.
+	 */
+	public void bindOrCreateVao(
+			int boxVboId, int boxIboId,
+			boolean vertexAttribDivisorSupported, boolean instancedArraysSupported)
+	{
+		if (this.vaoId == 0)
+		{
+			this.vaoId = LWJGL.glGenVertexArrays();
+			LWJGL.glBindVertexArray(this.vaoId);
+			
+			LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, boxVboId);
+			LWJGL.glEnableVertexAttribArray(0);
+			LWJGL.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, 3 * Float.BYTES, 0);
+			
+			LWJGL.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, boxIboId);
+			
+			LWJGL.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.instanceVbo);
+			bindInterleavedAttributes();
+			for (int i = 1; i <= 5; i++)
+			{
+				LWJGL.glEnableVertexAttribArray(i);
+				if (vertexAttribDivisorSupported)
+				{
+					LWJGL.glVertexAttribDivisor(i, 1);
+				}
+				else if (instancedArraysSupported)
+				{
+					ARBInstancedArrays.glVertexAttribDivisorARB(i, 1);
+				}
+			}
+		}
+		else
+		{
+			LWJGL.glBindVertexArray(this.vaoId);
+		}
+	}
+	
+	/** Configures vertex attribute pointers 1..5 for the currently bound {@link #instanceVbo}. */
+	public static void bindInterleavedAttributes()
+	{
+		LWJGL.glVertexAttribPointer(1, 4, GL11.GL_FLOAT, false, STRIDE_BYTES, COLOR_OFFSET);
+		LWJGL.glVertexAttribPointer(2, 3, GL11.GL_FLOAT, false, STRIDE_BYTES, SCALE_OFFSET);
+		LWJGL.glVertexAttribIPointer(3, 3, GL11.GL_INT, STRIDE_BYTES, CHUNK_POS_OFFSET);
+		LWJGL.glVertexAttribPointer(4, 3, GL11.GL_FLOAT, false, STRIDE_BYTES, SUB_CHUNK_POS_OFFSET);
+		LWJGL.glVertexAttribIPointer(5, 1, GL11.GL_INT, STRIDE_BYTES, MATERIAL_OFFSET);
 	}
 	
 	//endregion
@@ -155,19 +187,17 @@ public class GlGenericObjectVertexContainer implements IDhApiGenericObjectVertex
 	@Override
 	public void close()
 	{
-		tryDeleteBuffer(this.chunkPos);
-		tryDeleteBuffer(this.subChunkPos);
-		tryDeleteBuffer(this.scale);
-		tryDeleteBuffer(this.color);
-		tryDeleteBuffer(this.material);
-	}
-	private static void tryDeleteBuffer(int bufferId)
-	{
-		// usually unnecessary, but just in case
-		if (bufferId != 0)
+		if (this.vaoId != 0)
 		{
-			GLMC.glDeleteBuffers(bufferId);
+			LWJGL.glDeleteVertexArrays(this.vaoId);
+			this.vaoId = 0;
 		}
+		if (this.instanceVbo != 0)
+		{
+			GLMC.glDeleteBuffers(this.instanceVbo);
+			this.instanceVbo = 0;
+		}
+		this.packedInstanceData = null;
 	}
 	
 	//endregion

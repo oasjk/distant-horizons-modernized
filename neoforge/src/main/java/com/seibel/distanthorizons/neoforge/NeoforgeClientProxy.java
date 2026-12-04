@@ -68,6 +68,7 @@ public class NeoforgeClientProxy implements AbstractModInitializer.IEventProxy
 {
 	private static final IMinecraftClientWrapper MC = SingletonInjector.INSTANCE.get(IMinecraftClientWrapper.class);
 	private static final DhLogger LOGGER = new DhLoggerBuilder().build();
+	private long lastFboCheckTimeMs = 0L;
 	
 	
 	
@@ -198,10 +199,14 @@ public class NeoforgeClientProxy implements AbstractModInitializer.IEventProxy
 		{
 			try
 			{
-				// should generally only need to be set once per game session
-				// allows DH to render directly to Optifine's level frame buffer,
-				// allowing better shader support
-				MinecraftRenderWrapper.INSTANCE.finalLevelFrameBufferId = GL33.glGetInteger(GL33.GL_FRAMEBUFFER_BINDING);
+				// Only query GL_FRAMEBUFFER_BINDING once initially and periodically (1s) instead of every frame
+				long nowMs = System.currentTimeMillis();
+				if (MinecraftRenderWrapper.INSTANCE.finalLevelFrameBufferId <= 0
+					|| (nowMs - this.lastFboCheckTimeMs) >= 1_000L)
+				{
+					this.lastFboCheckTimeMs = nowMs;
+					MinecraftRenderWrapper.INSTANCE.finalLevelFrameBufferId = GL33.glGetInteger(GL33.GL_FRAMEBUFFER_BINDING);
+				}
 			}
 			catch (Exception | Error e)
 			{

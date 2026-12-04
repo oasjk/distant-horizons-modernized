@@ -217,6 +217,10 @@ public abstract class AbstractDhTintGetter implements BlockAndTintGetter
 		
 		
 		int color = colorResolver.getColor(unwrapClientBiome(biomeWrapper), 0, 0);
+		if (COLOR_BY_BLOCK_BIOME_PAIR.size() >= 65_536)
+		{
+			COLOR_BY_BLOCK_BIOME_PAIR.clear();
+		}
 		COLOR_BY_BLOCK_BIOME_PAIR.put(pair, color);
 		return color;
 	}
@@ -361,7 +365,11 @@ public abstract class AbstractDhTintGetter implements BlockAndTintGetter
 		COLOR_BY_BLOCK_BIOME_PAIR.putIfAbsent(pair, colorInt);
 	}
 	
-	public static void clear() { COLOR_BY_BLOCK_BIOME_PAIR.clear(); }
+	public static void clear()
+	{
+		COLOR_BY_BLOCK_BIOME_PAIR.clear();
+		BIOME_BY_RESOURCE_STRING.clear();
+	}
 	
 	//endregion
 	

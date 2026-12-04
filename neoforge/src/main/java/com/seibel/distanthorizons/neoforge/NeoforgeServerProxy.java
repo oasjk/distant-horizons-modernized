@@ -7,8 +7,11 @@ import com.seibel.distanthorizons.common.wrappers.misc.ServerPlayerWrapper;
 import com.seibel.distanthorizons.common.wrappers.world.ServerLevelWrapper;
 import com.seibel.distanthorizons.common.wrappers.worldGeneration.DhChunkGenerator;
 import com.seibel.distanthorizons.core.api.internal.ServerApi;
+import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
+import com.seibel.distanthorizons.core.util.threading.ThreadPoolUtil;
 import com.seibel.distanthorizons.core.wrapperInterfaces.chunk.IChunkWrapper;
+import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IMinecraftClientWrapper;
 import com.seibel.distanthorizons.core.wrapperInterfaces.world.ILevelWrapper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,6 +27,7 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 
 import com.seibel.distanthorizons.core.logging.DhLogger;
 
+import java.util.concurrent.AbstractExecutorService;
 import java.util.function.Supplier;
 
 #if MC_VER < MC_1_20_6
@@ -35,6 +39,8 @@ import net.neoforged.neoforge.event.TickEvent;
 public class NeoforgeServerProxy implements AbstractModInitializer.IEventProxy
 {
 	private static LevelAccessor GetEventLevel(LevelEvent e) { return e.getLevel(); }
+	
+	private static final IMinecraftClientWrapper MC_CLIENT = SingletonInjector.INSTANCE.get(IMinecraftClientWrapper.class);
 	
 	private final ServerApi serverApi = ServerApi.INSTANCE;
 	private static final DhLogger LOGGER = new DhLoggerBuilder().build();
@@ -100,10 +106,27 @@ public class NeoforgeServerProxy implements AbstractModInitializer.IEventProxy
 	@SubscribeEvent
 	public void serverChunkLoadEvent(ChunkEvent.Load event)
 	{
-		ILevelWrapper levelWrapper = ProxyUtil.getLevelWrapper(GetEventLevel(event));
-		
-		IChunkWrapper chunk = new ChunkWrapper(event.getChunk(), levelWrapper);
-		this.serverApi.serverChunkLoadEvent(chunk, levelWrapper);
+		LevelAccessor eventLevel = GetEventLevel(event);
+		if (eventLevel instanceof ServerLevel)
+		{
+			ILevelWrapper levelWrapper = ProxyUtil.getLevelWrapper(eventLevel);
+			IChunkWrapper chunk = new ChunkWrapper(event.getChunk(), levelWrapper);
+			this.serverApi.serverChunkLoadEvent(chunk, levelWrapper);
+		}
+		else if (MC_CLIENT != null && MC_CLIENT.clientConnectedToDedicatedServer())
+		{
+			// Offload client chunk load wrapping off the client render/main thread (matching Fabric)
+			AbstractExecutorService executor = ThreadPoolUtil.getFileHandlerExecutor();
+			if (executor != null)
+			{
+				executor.execute(() ->
+				{
+					ILevelWrapper levelWrapper = ProxyUtil.getLevelWrapper(eventLevel);
+					IChunkWrapper chunk = new ChunkWrapper(event.getChunk(), levelWrapper);
+					this.serverApi.serverChunkLoadEvent(chunk, levelWrapper);
+				});
+			}
+		}
 	}
 	
 	@SubscribeEvent
