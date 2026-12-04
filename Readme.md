@@ -14,12 +14,13 @@
 * **Updater Removed:** Removed the upstream Modrinth/GitLab auto-updater, changelog fetcher, and update notification UI so this fork never downloads or prompts updates from upstream Distant Horizons releases.
 * **Memory (RAM) Optimizations:** Bounded and trimmed `PhantomArrayListPool` backing arrays, reduced directional adjacent `FullDataSourceV2` allocations from 4,096 column lists to 64, lazily allocated/rebuilt `FullDataPointIdMap` lookup hash maps (and eliminated duplicate-ID growth on merge), tightened `DelayedDataSourceSaveCache` flush intervals, released child buffers across out-of-bounds `LodQuadTree` subtrees, and bounded tint color caches.
 * **CPU & High-Speed Loading Optimizations:** Added per-pass caching and zero-allocation culling in `CloudRenderHandler`, version-gated 7-matrix copies in `DhApiRenderParam`, packed `GlGenericObjectVertexContainer` attributes into a single interleaved VBO with per-container VAO caching and uniform caching, reduced redundant `glPolygonMode` / shader `bind()` / GL4.3+ `vbo.bind()` calls, added per-connection SQLite `PreparedStatement` caching, and prioritized near 256-block rings first in `LodQuadTree` loading for fast travel (up to 100 blocks/s).
-* **Rebranding & Assets:** Renamed to **Distant Horizons modernized** and replaced upstream CC BY-SA 4.0 logos with `dhlogo.png` (plus a generated `button.png` options icon).
+* **Rebranding & Assets:** Renamed to **Distant Horizons modernized** and uses `dhlogo.png` (plus derived `logo.png`, `icon.png`, and `button.png`), a modified version of the original Distant Horizons logo licensed under **CC BY-SA 4.0**.
 
 ## License & Attribution
 
-* Licensed under the **GNU Lesser General Public License v3.0 (LGPL-3.0)** incorporating **GNU GPL v3.0** — see [LICENSE.LESSER.txt](LICENSE.LESSER.txt) and [LICENSE.txt](LICENSE.txt).
-* Full attribution, upstream credits, logo notice, and bundled third-party library licenses are documented in [NOTICE.md](NOTICE.md) and [LICENSE-LOGOS.txt](LICENSE-LOGOS.txt).
+* Code is licensed under the **GNU Lesser General Public License v3.0 (LGPL-3.0)** incorporating **GNU GPL v3.0** — see [LICENSE.LESSER.txt](LICENSE.LESSER.txt) and [LICENSE.txt](LICENSE.txt).
+* The logo (`dhlogo.png` and derived icon/button assets) is a **modified version of the original Distant Horizons logos © 2024 by Pankakes** and is licensed under **CC BY-SA 4.0** (https://creativecommons.org/licenses/by-sa/4.0/) — see [LICENSE-LOGOS.txt](LICENSE-LOGOS.txt).
+* Full attribution, upstream credits, and bundled third-party library licenses are documented in [NOTICE.md](NOTICE.md).
 * Repository: https://github.com/oasjk/distant-horizons-modernized
 
 ## Building from Source (Minecraft 1.21.1 NeoForge)

@@ -18,10 +18,11 @@ In accordance with LGPL-3.0 Section 2 / Section 4 and GPL-3.0 Section 5:
 2. This file gives prominent notice that the Library has been modified for **Distant Horizons modernized** (removing non-NeoForge-1.21.1 targets and the upstream auto-updater, and adding memory/CPU/loading optimizations).
 3. When publishing or redistributing compiled JAR artifacts, make the complete corresponding source code of **Distant Horizons modernized** available under the same LGPL-3.0 terms.
 
-## 2. Logo & Icon Notice
+## 2. Logo & Icon License (CC BY-SA 4.0)
 
-* Upstream Distant Horizons logos (`© 2024 by Pankakes`, CC BY-SA 4.0) are **not** bundled in this distribution.
-* The mod icon, logo (`assets/distanthorizons/logo.png`, `assets/distanthorizons/icon.png`), and options button sprite (`assets/distanthorizons/textures/gui/button.png`) were replaced with `dhlogo.png` supplied for **Distant Horizons modernized**.
+* The mod logo and icon (`dhlogo.png`, `assets/distanthorizons/logo.png`, `assets/distanthorizons/icon.png`, and the derived options button sprite `assets/distanthorizons/textures/gui/button.png`) are a **modified version** of the original **Distant Horizons logos © 2024 by Pankakes**, originally licensed under **CC BY-SA 4.0**.
+* Under the ShareAlike requirement, this modified logo and its derived assets remain licensed under **Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)**: https://creativecommons.org/licenses/by-sa/4.0/
+* See [LICENSE-LOGOS.txt](LICENSE-LOGOS.txt) for details.
 
 ## 3. Bundled Third-Party Open Source Libraries
 
